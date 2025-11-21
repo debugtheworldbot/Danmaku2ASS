@@ -1,0 +1,6 @@
+# 本工具使用Python内置库，无需额外依赖
+# 所有依赖都是Python 3标准库的一部分：
+# - urllib.request (HTTP请求)
+# - xml.etree.ElementTree (XML解析)
+# - json (JSON解析)
+
