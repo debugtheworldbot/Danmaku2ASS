@@ -28,7 +28,7 @@ python3 bilibili_danmu_to_ass.py --help
 
 ### 方法2：直接使用命令行
 
-#### 示例1：获取某个视频的弹幕
+#### 示例1：获取普通视频的弹幕
 
 假设你想下载这个视频的弹幕：`https://www.bilibili.com/video/BV1uv411q7Mv/`
 
@@ -40,19 +40,32 @@ python3 bilibili_danmu_to_ass.py --bvid BV1uv411q7Mv
 
 这会生成 `BV1uv411q7Mv.ass` 文件。
 
-#### 示例2：指定输出文件名
+#### 示例2：获取番剧/电影的弹幕 ⭐ 新增
+
+假设你想下载《唐探1900》的弹幕：`https://www.bilibili.com/bangumi/play/ep1482617`
+
+EP号是 `1482617`，执行：
+
+```bash
+python3 bilibili_danmu_to_ass.py --epid 1482617
+```
+
+这会生成 `ep1482617.ass` 文件。
+
+#### 示例3：指定输出文件名
 
 ```bash
 python3 bilibili_danmu_to_ass.py --bvid BV1uv411q7Mv -o my_video_danmaku.ass
+python3 bilibili_danmu_to_ass.py --epid 1482617 -o 唐探1900.ass
 ```
 
-#### 示例3：4K视频（3840x2160）
+#### 示例4：4K视频（3840x2160）
 
 ```bash
 python3 bilibili_danmu_to_ass.py --bvid BV1uv411q7Mv --width 3840 --height 2160
 ```
 
-#### 示例4：720P视频（1280x720）
+#### 示例5：720P视频（1280x720）
 
 ```bash
 python3 bilibili_danmu_to_ass.py --bvid BV1uv411q7Mv --width 1280 --height 720
@@ -98,11 +111,18 @@ mpv video.mp4 --sub-file=BV1uv411q7Mv.ass
 
 ## 常见问题
 
-### Q1: 如何找到视频的BV号？
+### Q1: 如何找到视频/番剧的ID？
 
-打开B站视频页面，查看浏览器地址栏：
+打开B站页面，查看浏览器地址栏：
+
+**普通视频:**
 - `https://www.bilibili.com/video/BV1xx411c7mD/` → BV号是 `BV1xx411c7mD`
 - 复制BV号时不要包含前面的斜杠
+
+**番剧/电影:** ⭐ 新增
+- `https://www.bilibili.com/bangumi/play/ep1482617` → EP号是 `1482617`
+- `https://www.bilibili.com/bangumi/play/ss12345` → SS号是 `12345`
+- 只需复制数字部分即可
 
 ### Q2: 弹幕显示位置不对怎么办？
 
@@ -162,6 +182,24 @@ BV1yy411c7mE
 while read bvid; do
     python3 bilibili_danmu_to_ass.py --bvid "$bvid"
 done < bv_list.txt
+```
+
+### 批量转换番剧多集 ⭐ 新增
+
+创建一个文本文件 `ep_list.txt`，每行一个EP号：
+
+```
+1482617
+1482618
+1482619
+```
+
+然后批量处理：
+
+```bash
+while read epid; do
+    python3 bilibili_danmu_to_ass.py --epid "$epid"
+done < ep_list.txt
 ```
 
 ### 保存弹幕XML以便离线转换

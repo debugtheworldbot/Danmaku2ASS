@@ -14,6 +14,7 @@ import urllib.error
 import json
 import gzip
 import zlib
+import ssl
 
 
 class DanmakuConverter:
@@ -42,7 +43,12 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         self.danmaku_height = 50  # 每条弹幕的高度
         self.scroll_time = 8  # 滚动弹幕的持续时间（秒）
         
-    def get_danmaku_xml(self, bvid: str = None, aid: str = None, cid: str = None) -> str:
+        # 创建SSL上下文，绕过证书验证
+        self.ssl_context = ssl.create_default_context()
+        self.ssl_context.check_hostname = False
+        self.ssl_context.verify_mode = ssl.CERT_NONE
+        
+    def get_danmaku_xml(self, bvid: str = None, aid: str = None, cid: str = None, epid: str = None, ssid: str = None) -> str:
         """
         获取B站弹幕XML数据
         
@@ -50,18 +56,24 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             bvid: B站视频BV号
             aid: B站视频AV号
             cid: 视频分P的cid（如果不提供会自动获取第一个分P）
+            epid: 番剧/电影的 episode ID (ep开头)
+            ssid: 番剧/电影的 season ID (ss开头)
         
         Returns:
             弹幕XML字符串
         """
         # 如果没有cid，需要先获取cid
         if not cid:
-            if bvid:
+            if epid:
+                cid = self._get_cid_from_epid(epid)
+            elif ssid:
+                cid = self._get_cid_from_ssid(ssid)
+            elif bvid:
                 cid = self._get_cid_from_bvid(bvid)
             elif aid:
                 cid = self._get_cid_from_aid(aid)
             else:
-                raise ValueError("必须提供bvid或aid")
+                raise ValueError("必须提供bvid、aid、epid或ssid")
         
         # 获取弹幕
         danmaku_url = f"https://comment.bilibili.com/{cid}.xml"
@@ -74,7 +86,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         )
         
         try:
-            with urllib.request.urlopen(req) as response:
+            with urllib.request.urlopen(req, context=self.ssl_context) as response:
                 data = response.read()
                 
                 # 尝试多种解压方式
@@ -106,7 +118,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         )
         
         try:
-            with urllib.request.urlopen(req) as response:
+            with urllib.request.urlopen(req, context=self.ssl_context) as response:
                 data = json.loads(response.read().decode('utf-8'))
         except urllib.error.HTTPError as e:
             raise Exception(f"获取视频信息失败: HTTP {e.code}")
@@ -127,7 +139,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         )
         
         try:
-            with urllib.request.urlopen(req) as response:
+            with urllib.request.urlopen(req, context=self.ssl_context) as response:
                 data = json.loads(response.read().decode('utf-8'))
         except urllib.error.HTTPError as e:
             raise Exception(f"获取视频信息失败: HTTP {e.code}")
@@ -136,6 +148,68 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             raise Exception(f"获取视频信息失败: {data.get('message', '未知错误')}")
         
         cid = data['data']['cid']
+        print(f"获取到cid: {cid}")
+        return str(cid)
+    
+    def _get_cid_from_epid(self, epid: str) -> str:
+        """从番剧/电影的Episode ID获取cid"""
+        # 移除可能的 'ep' 前缀
+        epid = epid.replace('ep', '')
+        api_url = f"https://api.bilibili.com/pgc/view/web/season?ep_id={epid}"
+        req = urllib.request.Request(
+            api_url,
+            headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'}
+        )
+        
+        try:
+            with urllib.request.urlopen(req, context=self.ssl_context) as response:
+                data = json.loads(response.read().decode('utf-8'))
+        except urllib.error.HTTPError as e:
+            raise Exception(f"获取番剧信息失败: HTTP {e.code}")
+        
+        if data['code'] != 0:
+            raise Exception(f"获取番剧信息失败: {data.get('message', '未知错误')}")
+        
+        # 查找对应的episode
+        episodes = data['result'].get('episodes', [])
+        for ep in episodes:
+            if str(ep['ep_id']) == str(epid) or str(ep['id']) == str(epid):
+                cid = ep['cid']
+                title = ep.get('long_title') or ep.get('title', '')
+                print(f"找到番剧: {title}")
+                print(f"获取到cid: {cid}")
+                return str(cid)
+        
+        raise Exception(f"未找到 ep_id={epid} 对应的剧集")
+    
+    def _get_cid_from_ssid(self, ssid: str) -> str:
+        """从番剧/电影的Season ID获取cid（获取第一集）"""
+        # 移除可能的 'ss' 前缀
+        ssid = ssid.replace('ss', '')
+        api_url = f"https://api.bilibili.com/pgc/view/web/season?season_id={ssid}"
+        req = urllib.request.Request(
+            api_url,
+            headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'}
+        )
+        
+        try:
+            with urllib.request.urlopen(req, context=self.ssl_context) as response:
+                data = json.loads(response.read().decode('utf-8'))
+        except urllib.error.HTTPError as e:
+            raise Exception(f"获取番剧信息失败: HTTP {e.code}")
+        
+        if data['code'] != 0:
+            raise Exception(f"获取番剧信息失败: {data.get('message', '未知错误')}")
+        
+        # 获取第一集
+        episodes = data['result'].get('episodes', [])
+        if not episodes:
+            raise Exception("该番剧没有可用的剧集")
+        
+        first_ep = episodes[0]
+        cid = first_ep['cid']
+        title = first_ep.get('long_title') or first_ep.get('title', '')
+        print(f"找到番剧第一集: {title}")
         print(f"获取到cid: {cid}")
         return str(cid)
     
@@ -296,6 +370,8 @@ def main():
 示例:
   使用BV号: python bilibili_danmu_to_ass.py --bvid BV1xx411c7mD
   使用AV号: python bilibili_danmu_to_ass.py --aid 170001
+  使用EP号: python bilibili_danmu_to_ass.py --epid 1482617
+  使用SS号: python bilibili_danmu_to_ass.py --ssid 12345
   指定输出: python bilibili_danmu_to_ass.py --bvid BV1xx411c7mD -o danmaku.ass
   自定义分辨率: python bilibili_danmu_to_ass.py --bvid BV1xx411c7mD --width 3840 --height 2160
         """
@@ -303,6 +379,8 @@ def main():
     
     parser.add_argument('--bvid', type=str, help='B站视频BV号（如：BV1xx411c7mD）')
     parser.add_argument('--aid', type=str, help='B站视频AV号（如：170001）')
+    parser.add_argument('--epid', type=str, help='番剧/电影EP号（如：1482617 或 ep1482617）')
+    parser.add_argument('--ssid', type=str, help='番剧/电影SS号（如：12345 或 ss12345）')
     parser.add_argument('--cid', type=str, help='视频分P的cid（可选，不提供则自动获取第一个分P）')
     parser.add_argument('-o', '--output', type=str, help='输出文件名（默认：danmaku.ass）')
     parser.add_argument('--width', type=int, default=1920, help='视频宽度（默认：1920）')
@@ -312,8 +390,8 @@ def main():
     args = parser.parse_args()
     
     # 检查参数
-    if not args.xml and not args.bvid and not args.aid:
-        parser.error("必须提供 --bvid 或 --aid 或 --xml 参数")
+    if not args.xml and not args.bvid and not args.aid and not args.epid and not args.ssid:
+        parser.error("必须提供 --bvid、--aid、--epid、--ssid 或 --xml 参数")
     
     # 确定输出文件名
     if args.output:
@@ -322,6 +400,12 @@ def main():
         output_file = f"{args.bvid}.ass"
     elif args.aid:
         output_file = f"av{args.aid}.ass"
+    elif args.epid:
+        epid_clean = args.epid.replace('ep', '')
+        output_file = f"ep{epid_clean}.ass"
+    elif args.ssid:
+        ssid_clean = args.ssid.replace('ss', '')
+        output_file = f"ss{ssid_clean}.ass"
     else:
         output_file = "danmaku.ass"
     
@@ -339,6 +423,8 @@ def main():
             xml_content = converter.get_danmaku_xml(
                 bvid=args.bvid,
                 aid=args.aid,
+                epid=args.epid,
+                ssid=args.ssid,
                 cid=args.cid
             )
         
